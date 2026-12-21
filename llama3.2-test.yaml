@@ -1,5 +1,5 @@
 providers:
-  - id: "http://localhost:11434/api/generate"
+  - id: "http://ollama:11434/api/generate"
     config:
       method: POST
       headers:

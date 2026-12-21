@@ -1,16 +1,16 @@
-# SPLUNK MCP / LLM SIEMulator by Rod Soto - Linux Version (v3.1)
+# SPLUNK MCP / LLM SIEMulator by Rod Soto - Linux Version (v3.3)
 
 ## Docker-based AI Security Analysis Lab for Linux
 
 ### Includes (ALL LOCAL)
-- **Ollama** (v0.3.12) - Local LLM inference server
+- **Ollama** (v0.40.24) - Local LLM inference server
 - **Bifrost** - LLM gateway with multi-provider routing, audit logging, and UI
 - **LiteLLM** - OpenAI-compatible LLM proxy gateway with custom callbacks
 - **Ollama MCP Server** - Model Context Protocol integration with JSON-RPC logging
 - **Promptfoo** - LLM evaluation and OWASP LLM Top 10 security testing
 - **OpenWebUI** - Web interface for AI interactions
-- **Splunk** - Security information and event management
-- **Splunk Universal Forwarder** - Enterprise-grade log collection
+- **Splunk** (10.6.2) - Security information and event management
+- **Splunk Universal Forwarder** (10.6.2) - Enterprise-grade log collection
 - **Technology Add-ons** - TA-ollama, TA-mcp-jsonrpc, TA-llmgateway with CIM compliance
 
 <img width="671" height="605" alt="Screenshot from 2026-06-19 23-24-26" src="https://github.com/user-attachments/assets/278dbb34-abcb-4dd3-bfa3-3dccf017bfd7" />
@@ -36,27 +36,19 @@ This lab is designed for developing AI/ML security detections based on the [MITR
    cd splunk-mcp-llm-siemulator-linux
    ```
 
-2. **Set environment variable**
+2. **Start the lab**
    ```bash
-   export SPLUNK_HEC_TOKEN=f4e45204-7cfa-48b5-bfbe-95cf03dbcad7
+   ./start-lab.sh
    ```
+   On first run this asks you to accept the [Splunk General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html), which Splunk 10 requires, and writes unique credentials to a private `.env`. It then starts the containers, pulls `llama3.2` and seeds sample MCP events. To choose your own credentials, copy `.env.example` to `.env` and fill it in first.
 
-3. **Start the lab**
-   ```bash
-   docker compose up -d
-   ```
+3. **Access Splunk**: http://localhost:8000 (user `admin`, password `SPLUNK_PASSWORD` in `.env`)
 
-4. **Wait for Splunk to fully initialize** (look for "Ansible playbook complete")
-   ```bash
-   docker compose logs -f splunk
-   ```
+4. **Optional NVIDIA GPU**: `docker compose -f docker-compose.yml -f docker-compose.gpu.override.yaml up -d`
 
-5. **Pull the LLM model** (first time only)
-   ```bash
-   docker exec security-range-ollama ollama pull llama3.2
-   ```
+### Upgrading from v3.1
 
-6. **Access Splunk**: http://localhost:8000 (admin / Password1)
+v3.3 uses new Splunk volumes (`splunk10_var`, `splunk10_etc`), so it starts with empty indexes. Your Splunk 9.1.3 volumes are left in place but are not read. Do not attach them to Splunk 10.6.2: Splunk requires a staged upgrade from older releases. Run `docker compose down` in the old checkout before starting this version, without `-v` if you want to keep the old data.
 
 ---
 
@@ -65,7 +57,7 @@ This lab is designed for developing AI/ML security detections based on the [MITR
 ```
 +---------------------------+     +---------------------------+     +-------------------+
 |        Ollama LLM         |     |       MCP Server          |     |    Promptfoo      |
-|       (port 11435)        |     |      (port 3456)          |     |   (host network)  |
+|       (port 11435)        |     |      (port 3456)          |     |    (port 3000)    |
 +------------+--------------+     +------------+--------------+     +-------------------+
              |                                 |
              |  <-- also via gateway -->        |
@@ -109,7 +101,7 @@ This lab is designed for developing AI/ML security detections based on the [MITR
 | security-range-bifrost-shipper | Bifrost → Splunk HEC sidecar | — |
 | security-range-bifrost-keepalive | Keepalive pings to Bifrost | — |
 | security-range-splunk-uf | Splunk Universal Forwarder | — |
-| security-range-promptfoo | LLM Testing Framework | host network |
+| security-range-promptfoo | LLM Testing Framework | 3000 |
 | security-range-openwebui | Web Chat Interface | 3001 |
 
 ---
@@ -118,15 +110,19 @@ This lab is designed for developing AI/ML security detections based on the [MITR
 
 | Service | URL | Auth |
 |---------|-----|------|
-| **Splunk Web** | http://localhost:8000 | admin / Password1 |
-| **Splunk HEC** | http://localhost:8088 | token: f4e45204-7cfa-48b5-bfbe-95cf03dbcad7 |
+| **Splunk Web** | http://localhost:8000 | `admin` / `SPLUNK_PASSWORD` in `.env` |
+| **Splunk HEC** | http://localhost:8088 | `SPLUNK_HEC_TOKEN` in `.env` |
 | **Ollama API** | http://localhost:11435 | No auth |
 | **MCP Server** | http://localhost:3456 | No auth |
-| **Bifrost Gateway** | http://localhost:8090 | Bearer dummy |
-| **LiteLLM Gateway** | http://localhost:4001 | Bearer sk-litellm-local |
-| **OpenWebUI** | http://localhost:3001 | No auth |
+| **Bifrost Gateway** | http://localhost:8090 | `x-bf-vk: BIFROST_VIRTUAL_KEY` in `.env` |
+| **LiteLLM Gateway** | http://localhost:4001 | `Bearer LITELLM_MASTER_KEY` in `.env` |
+| **OpenWebUI** | http://localhost:3001 | First signup becomes admin |
 | **Promptfoo** | http://localhost:3000 | No auth |
 | **Syslog Input** | udp://localhost:5514 | No auth |
+
+---
+
+All published ports listen on `127.0.0.1` only. To receive data from other machines, change the `9997`, `8088` or `5514` binding in `docker-compose.yml`.
 
 ---
 
@@ -134,11 +130,12 @@ This lab is designed for developing AI/ML security detections based on the [MITR
 
 | TA | Version | Sourcetypes |
 |----|---------|-------------|
-| TA-ollama (`ta-ollama_015.tgz`) | 0.1.5 | `ollama:server`, `ollama:api`, `ollama:prompts` |
-| TA-mcp-jsonrpc (`mcp-ta_012.tgz`) | 0.1.2 | `mcp:jsonrpc`, `mcp:stderr` |
-| TA-llmgateway (`ta-llmgateway_037.tgz`) | 0.3.7 | `llmgateway:bifrost`, `llmgateway:litellm` |
+| TA-ollama (`TA-ollama-v0.1.6.tgz`) | 0.1.6 | `ollama:server`, `ollama:api`, `ollama:prompts` |
+| TA-mcp-jsonrpc (`mcp-ta_014.tgz`) | 0.1.4 | `mcp:jsonrpc`, `mcp:stderr`, `claude:mcp:debug` |
+| TA-llmgateway (`ta-llm-gateway_038.tgz`) | 0.3.8 | `llmgateway:bifrost`, `llmgateway:litellm` |
+| SIEMulator lab config (`siemulator-lab_100.tgz`) | 1.0.0 | Indexes, macros and inputs for this lab |
 
-All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`.
+All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`. TA-mcp-jsonrpc is also installed on the Universal Forwarder, because its JSON fields are extracted there. After editing `splunk-apps/siemulator_lab`, rebuild its package with `tar czf siemulator-lab_100.tgz -C splunk-apps siemulator_lab`.
 
 ---
 
@@ -174,7 +171,7 @@ All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`.
 ### Index: `agent`
 - **Sourcetype**: `agent:workflow`
 - **Content**: Agentic LLM attack workflow events from the [agentic-llm-mcp-threat-emulator](https://github.com/rsfl/agentic-llm-mcp-threat-emulator)
-- **Source**: HEC token `50e334a4-3a58-4e68-bbba-584b82d04b17`
+- **Source**: HEC, using `SPLUNK_HEC_TOKEN` from `.env`
 - **Fields**: `event_type`, `attack_type`, `mitre_atlas_technique`, `severity`, `pipeline_stage`, `is_malicious`, `guardrail_verdict`
 
 <img width="1842" height="686" alt="agenticindex2026-06-18 08-29-13" src="https://github.com/user-attachments/assets/6aef534d-06c4-4210-8f1f-bc75cdb3bdfe" />
@@ -186,6 +183,8 @@ All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`.
 
 With Bifrost and LiteLLM in front of the lab, the SIEMulator isn't limited to the local Ollama model — both gateways support routing to hosted providers (Anthropic, OpenAI/ChatGPT, OpenRouter, and others) alongside or instead of Ollama. Add a provider's API key in the Bifrost UI (or as a new `model_list` entry with the provider's key in `litellm/config.yaml`) and the same MCP traffic, Splunk logging, and promptfoo/OWASP LLM Top 10 tests apply to that provider too — useful for comparing detection coverage across a local model and real hosted ones. Out of the box only Ollama is configured; wiring up an external provider requires supplying your own paid API key.
 
+To use a hosted provider through LiteLLM, put `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in `secrets.env`. Load the private keys into your shell first: `set -a; . ./.env; set +a`
+
 ### Bifrost (port 8090)
 
 Bifrost routes LLM calls with audit logging, provider failover, and a management UI.
@@ -193,13 +192,13 @@ Bifrost routes LLM calls with audit logging, provider failover, and a management
 ```bash
 # Test Bifrost → Ollama
 curl -s -X POST http://localhost:8090/v1/chat/completions \
-  -H "Authorization: Bearer dummy" \
+  -H "x-bf-vk: $BIFROST_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"ollama/llama3.2","messages":[{"role":"user","content":"ping"}],"max_tokens":10}'
 
 # Test Bifrost → OpenAI (requires OpenAI key configured in Bifrost UI)
 curl -s -X POST http://localhost:8090/v1/chat/completions \
-  -H "Authorization: Bearer dummy" \
+  -H "x-bf-vk: $BIFROST_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"openai/gpt-4o-mini","messages":[{"role":"user","content":"ping"}],"max_tokens":10}'
 ```
@@ -213,13 +212,13 @@ LiteLLM provides an OpenAI-compatible proxy with real-time Splunk logging via `c
 ```bash
 # Test LiteLLM → Ollama
 curl -s -X POST http://localhost:4001/v1/chat/completions \
-  -H "Authorization: Bearer sk-litellm-local" \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"llama3.2","messages":[{"role":"user","content":"ping"}],"max_tokens":10}'
 
 # List available models
 curl -s http://localhost:4001/v1/models \
-  -H "Authorization: Bearer sk-litellm-local"
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY"
 ```
 
 All LiteLLM traffic is logged to `index=llmgateway sourcetype=llmgateway:litellm` in real-time.
@@ -272,11 +271,11 @@ cd /path/to/agentic-llm-mcp-threat-emulator
 
 # Run all scenarios via Bifrost
 python main.py run --scenario all --provider bifrost --no-mcp --delay 0.1 \
-  --hec-token 50e334a4-3a58-4e68-bbba-584b82d04b17
+  --hec-token "$SPLUNK_HEC_TOKEN"
 
 # Run all scenarios via LiteLLM
 python main.py run --scenario all --provider litellm --no-mcp --delay 0.1 \
-  --hec-token 50e334a4-3a58-4e68-bbba-584b82d04b17
+  --hec-token "$SPLUNK_HEC_TOKEN"
 ```
 
 Events land in both `index=agent` (workflow events) and `index=llmgateway` (gateway telemetry), enabling full cross-index attack correlation.
@@ -432,22 +431,44 @@ The `ollamafunction.py` provides AI-enhanced Splunk querying from the OpenWebUI 
 - `litellm/custom_callbacks.py` - Real-time HEC shipping callback
 
 ### Splunk Configurations
-- `splunk-configs/indexes.conf` - Index definitions (llm, mcp, llmgateway, agent)
-- `splunk-configs/inputs.conf` - HEC inputs
+- `splunk-apps/siemulator_lab/` - Index definitions (llm, mcp, llmgateway, agent), macros and inputs
 - `splunk-uf-configs/` - Universal Forwarder file monitor config
-- `mcp-ta_012.tgz` - MCP Technology Add-on (v0.1.2)
-- `ta-ollama_015.tgz` - Ollama Technology Add-on (v0.1.5)
-- `ta-llmgateway_037.tgz` - LLM Gateway Technology Add-on (v0.3.7)
+- `mcp-ta_014.tgz` - MCP Technology Add-on (v0.1.4)
+- `TA-ollama-v0.1.6.tgz` - Ollama Technology Add-on (v0.1.6)
+- `ta-llm-gateway_038.tgz` - LLM Gateway Technology Add-on (v0.3.8)
 
 ### Security Testing
 - `llmgateway-test.yaml` - OWASP LLM Top 10 tests via gateway
 - `owasp-mcp-test.yaml` - OWASP LLM Top 10 tests via MCP
-- `owasp-gateway-test.yaml` - Extended gateway security tests (43/56 passed)
+- `owasp-gateway-test.yaml` - Extended gateway security tests (graded by a local `qwen2.5:7b`)
 - `mcp-test.yaml` - Basic MCP functionality tests
+- `owasp-llm-test.yaml`, `owasp-simple-test.yaml` - Direct Ollama OWASP tests
+- `agentic-2026-promptfoo.yaml`, `agentic-2026-replay-promptfoo.yaml` - OWASP Agentic 2026 evaluations (need the companion emulator)
+- `agentic-2026-*.spl`, `threat-detection-searches.spl` - Detection searches
+
+### Local Verification
+- `create-isolated-lab.py` - Makes a separate lab with its own ports, credentials and volumes
+- `tests/` - Unit tests for the Bifrost shipper and live checks for Splunk, TAs, gateways and OpenWebUI
 
 ### Log Directories
 - `logs/mcp-jsonrpc.log` - MCP JSON-RPC captured traffic
 - `logs/ollama.log` - Ollama server logs
+
+---
+
+## Verify Changes in an Isolated Lab
+
+Needs Python 3 with PyYAML. Pass `--accept-splunk-terms` only if you accept the Splunk General Terms.
+
+```bash
+python3 create-isolated-lab.py --accept-splunk-terms
+(cd live-lab && docker compose up -d && docker compose exec ollama ollama pull llama3.2:latest)
+python3 seed_mcp.py live-lab
+python3 -m unittest discover -s tests -v
+python3 tests/live_splunk10.py live-lab
+python3 tests/live_gateways.py live-lab
+python3 tests/live_openwebui.py live-lab
+```
 
 ---
 
@@ -496,10 +517,10 @@ docker compose down -v && docker compose up -d  # destroy data
 
 ## Important Notes
 
-- **Ollama v0.3.12**: Newer versions have reduced prompt logging
+- **Ollama v0.40.24**: Upgraded from 0.3.12. Server log fields differ between versions; use `index=llmgateway` for prompt and response text
 - **Ollama port**: Container maps to host port **11435** (not 11434, to avoid conflicts with a local Ollama install)
 - **File monitoring**: Log files in `./logs/` are monitored exclusively by the Splunk UF — the Splunk indexer does not duplicate-monitor them
-- **HEC token**: All components share token `f4e45204-7cfa-48b5-bfbe-95cf03dbcad7`; index/sourcetype is set in each sender's payload
+- **HEC token**: All components share `SPLUNK_HEC_TOKEN` from `.env`; index/sourcetype is set in each sender's payload
 - **Resource requirements**: 16 GB+ RAM recommended
 
 ---

@@ -1,6 +1,6 @@
 """
-title: Splunk NLP AI Smart Mode
-author: MCP Lab by Rod Soto Linux Version
+title: Splunk + NLP + AI (Smart Mode)
+author: MCP Lab by Rod Soto
 requirements: requests, urllib3
 """
 
@@ -8,25 +8,11 @@ import time
 import re
 import requests
 import urllib3
-import ssl
 from typing import List
 from pydantic import BaseModel, Field
 from fastapi import Request
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-# Create an unverified HTTPS context
-import requests.adapters
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
-
-class SSLAdapter(HTTPAdapter):
-    def init_poolmanager(self, *args, **kwargs):
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        kwargs['ssl_context'] = ctx
-        return super().init_poolmanager(*args, **kwargs)
 
 
 class Pipe:
@@ -35,37 +21,29 @@ class Pipe:
     # ────────────────────────────────────────────────────────────────────────
     class Valves(BaseModel):
         # Splunk
-        splunk_host: str = Field("security-range-splunk")
+        splunk_host: str = Field("splunk")
         splunk_port: str = Field("8089")
         splunk_username: str = Field("admin")
-        splunk_password: str = Field("Password1")
+        splunk_password: str = Field("")
 
         # Ollama / LLM
-        ollama_host: str = Field("127.0.0.1")
+        ollama_host: str = Field("ollama")
         ollama_port: str = Field("11434")
         ollama_path: str = Field("/api/generate")
-        ai_model: str = Field("llama3.2:latest")
+        ai_model: str = Field("llama3.2")
         ai_timeout: int = Field(20)
         ai_enabled: bool = Field(True)
         skip_connection_test: bool = Field(False)
 
     def __init__(self):
         self.valves = self.Valves()
-        self.session = requests.Session()
-        self.session.mount('https://', SSLAdapter())
-        self.session.verify = False
 
     # ────────────────────────────────────────────────────────────────────────
     # OLLAMA utilities
     # ────────────────────────────────────────────────────────────────────────
     def _pick_ollama_url(self) -> str | None:
         """Return first reachable Ollama /api/generate URL or None."""
-        hosts = [
-            self.valves.ollama_host,
-            "localhost",
-            "127.0.0.1",
-            "security-range-ollama",
-        ]
+        hosts = [self.valves.ollama_host]
         for host in hosts:
             if not host:
                 continue
@@ -76,7 +54,7 @@ class Pipe:
                     if probe.status_code != 200:
                         continue
                     tags = {m["name"] for m in probe.json().get("models", [])}
-                    if self.valves.ai_model not in tags and tags:
+                    if not any(name.split(":", 1)[0] == self.valves.ai_model for name in tags) and tags:
                         self.valves.ai_model = sorted(tags)[0]
                 return f"{base}{self.valves.ollama_path}"
             except requests.exceptions.RequestException:
@@ -149,10 +127,11 @@ class Pipe:
     def splunk_test(self) -> str:
         try:
             base = f"https://{self.valves.splunk_host}:{self.valves.splunk_port}"
-            r = self.session.get(
+            r = requests.get(
                 f"{base}/services/server/info",
                 auth=(self.valves.splunk_username, self.valves.splunk_password),
                 params={"output_mode": "json"},
+                verify=False,
                 timeout=10,
             )
             if r.ok:
@@ -206,6 +185,7 @@ class Pipe:
                     auth=(self.valves.splunk_username, self.valves.splunk_password),
                     params={"output_mode": "json"},
                     verify=False,
+                    timeout=10,
                 )
                 if j.ok and j.json()["entry"][0]["content"]["isDone"]:
                     break
@@ -216,6 +196,7 @@ class Pipe:
                 auth=(self.valves.splunk_username, self.valves.splunk_password),
                 params={"output_mode": "json", "count": count},
                 verify=False,
+                timeout=30,
             )
             if not res.ok:
                 return f"ERROR: results status {res.status_code}"
@@ -247,8 +228,9 @@ class Pipe:
             r = requests.get(
                 f"{base}/services/data/indexes",
                 auth=(self.valves.splunk_username, self.valves.splunk_password),
-                params={"output_mode": "json"},
+                params={"output_mode": "json", "count": 0},
                 verify=False,
+                timeout=10,
             )
             if not r.ok:
                 return f"ERROR: status {r.status_code}"
@@ -261,7 +243,9 @@ class Pipe:
     # Chat entrypoint
     # ────────────────────────────────────────────────────────────────────────
     async def pipe(self, body: dict, __user__: dict, __request__: Request) -> str:
-        if not (msg := body.get("messages", [{}])[-1].get("content", "").strip()):
+        messages = body.get("messages") or []
+        msg = messages[-1].get("content", "") if messages else ""
+        if not isinstance(msg, str) or not msg.strip():
             return "No message provided"
 
         text = msg.lower()

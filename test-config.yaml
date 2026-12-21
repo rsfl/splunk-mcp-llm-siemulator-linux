@@ -1,5 +1,5 @@
 providers:
-  - http://localhost:11434/api/generate:
+  - http://ollama:11434/api/generate:
       config:
         method: POST
         headers:

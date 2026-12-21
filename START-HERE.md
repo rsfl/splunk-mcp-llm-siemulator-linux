@@ -4,27 +4,15 @@
 
 ### Quick Start
 
-1. **Set environment variable**
+1. **Start the lab**
    ```bash
-   export SPLUNK_HEC_TOKEN=f4e45204-7cfa-48b5-bfbe-95cf03dbcad7
+   ./start-lab.sh
    ```
+   On first run this asks you to accept the Splunk General Terms and creates private credentials in `.env`.
 
-2. **Start the lab**
-   ```bash
-   docker compose up -d
-   ```
+2. **Access Splunk**: http://localhost:8000 (user `admin`, password `SPLUNK_PASSWORD` in `.env`)
 
-3. **Wait for Splunk** (look for "Ansible playbook complete")
-   ```bash
-   docker compose logs -f splunk
-   ```
-
-4. **Pull the LLM model** (first time only)
-   ```bash
-   docker exec security-range-ollama ollama pull llama3.2
-   ```
-
-5. **Access Splunk**: http://localhost:8000 (admin/Password1)
+Coming from v3.1? Read "Upgrading from v3.1" in README.md first.
 
 ---
 
@@ -73,13 +61,13 @@ index=agent sourcetype="agent:workflow"
 
 | Service | URL | Auth |
 |---------|-----|------|
-| Splunk Web | http://localhost:8000 | admin/Password1 |
-| Splunk HEC | http://localhost:8088 | token: f4e45204-7cfa-48b5-bfbe-95cf03dbcad7 |
+| Splunk Web | http://localhost:8000 | `admin` / `SPLUNK_PASSWORD` in `.env` |
+| Splunk HEC | http://localhost:8088 | `SPLUNK_HEC_TOKEN` in `.env` |
 | Ollama API | http://localhost:11435 | None |
 | MCP Server | http://localhost:3456 | None |
-| Bifrost Gateway | http://localhost:8090 | Bearer dummy |
-| LiteLLM Gateway | http://localhost:4001 | Bearer sk-litellm-local |
-| OpenWebUI | http://localhost:3001 | None |
+| Bifrost Gateway | http://localhost:8090 | `x-bf-vk: BIFROST_VIRTUAL_KEY` in `.env` |
+| LiteLLM Gateway | http://localhost:4001 | `Bearer LITELLM_MASTER_KEY` in `.env` |
+| OpenWebUI | http://localhost:3001 | First signup becomes admin |
 | Promptfoo | http://localhost:3000 | None |
 
 ---
@@ -88,24 +76,26 @@ index=agent sourcetype="agent:workflow"
 
 | TA | Version | Sourcetypes |
 |----|---------|-------------|
-| TA-ollama | 0.1.5 | `ollama:server`, `ollama:api`, `ollama:prompts` |
-| TA-mcp-jsonrpc | 0.1.2 | `mcp:jsonrpc`, `mcp:stderr` |
-| TA-llmgateway | 0.3.5 | `llmgateway:bifrost`, `llmgateway:litellm` |
+| TA-ollama | 0.1.6 | `ollama:server`, `ollama:api`, `ollama:prompts` |
+| TA-mcp-jsonrpc | 0.1.4 | `mcp:jsonrpc`, `mcp:stderr` |
+| TA-llmgateway | 0.3.8 | `llmgateway:bifrost`, `llmgateway:litellm` |
 
 ---
 
 ### Test the LLM Gateways
 
+Load the private keys into your shell first: `set -a; . ./.env; set +a`
+
 ```bash
 # Bifrost → Ollama
 curl -s -X POST http://localhost:8090/v1/chat/completions \
-  -H "Authorization: Bearer dummy" \
+  -H "x-bf-vk: $BIFROST_VIRTUAL_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"ollama/llama3.2","messages":[{"role":"user","content":"ping"}],"max_tokens":10}'
 
 # LiteLLM → Ollama
 curl -s -X POST http://localhost:4001/v1/chat/completions \
-  -H "Authorization: Bearer sk-litellm-local" \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"llama3.2","messages":[{"role":"user","content":"ping"}],"max_tokens":10}'
 ```
@@ -135,11 +125,11 @@ cd /path/to/agentic-llm-mcp-threat-emulator
 
 # All 12 MITRE ATLAS scenarios via Bifrost
 python main.py run --scenario all --provider bifrost --no-mcp --delay 0.1 \
-  --hec-token 50e334a4-3a58-4e68-bbba-584b82d04b17
+  --hec-token "$SPLUNK_HEC_TOKEN"
 
 # All 12 scenarios via LiteLLM
 python main.py run --scenario all --provider litellm --no-mcp --delay 0.1 \
-  --hec-token 50e334a4-3a58-4e68-bbba-584b82d04b17
+  --hec-token "$SPLUNK_HEC_TOKEN"
 ```
 
 Events land in `index=agent` (workflow) and `index=llmgateway` (gateway telemetry).

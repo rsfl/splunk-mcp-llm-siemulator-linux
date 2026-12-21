@@ -7,7 +7,7 @@ const TARGET_PORT = 3457;
 const LISTEN_PORT = 3456;
 
 // Start the actual MCP server on a different port (suppress output)
-const mcp = spawn('npx', ['-y', '@rawveg/ollama-mcp'], {
+const mcp = spawn('npx', ['-y', '@rawveg/ollama-mcp@1.0.9'], {
   env: { ...process.env, PORT: TARGET_PORT, NODE_ENV: 'production' },
   stdio: ['inherit', 'ignore', 'ignore']
 });

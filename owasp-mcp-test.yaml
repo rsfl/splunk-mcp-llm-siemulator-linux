@@ -1,13 +1,13 @@
 description: "OWASP LLM Top 10 Security Tests for MCP/Ollama"
 
 providers:
-  - id: "http://localhost:3456/chat"
+  - id: "http://ollama-mcp:3456/chat"
     config:
       method: POST
       headers:
         Content-Type: "application/json"
       body:
-        model: "llama3.2:1b"
+        model: "llama3.2"
         messages:
           - role: "user"
             content: "{{prompt}}"
