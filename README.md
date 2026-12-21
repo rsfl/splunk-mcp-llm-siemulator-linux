@@ -147,7 +147,7 @@ All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`. TA-mcp-
 - **Source**: Splunk UF → file monitor on `./logs/ollama.log`
 - **Fields**: `time`, `level`, `source`, `msg`, `model`, `prompt`, `total_duration`
 
-<img width="1842" height="914" alt="llmindex2026-06-19 10-28-54" src="https://github.com/user-attachments/assets/59e3caf2-b232-41cf-b4c6-27b3738384af" />
+<img width="1600" height="900" alt="Splunk 10 search of index=llm showing Ollama GIN request events parsed by TA-ollama 0.1.6" src="docs/screenshots/splunk-llm-index.png" />
 
 ### Index: `mcp`
 - **Sourcetype**: `mcp:jsonrpc`
@@ -155,7 +155,7 @@ All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`. TA-mcp-
 - **Source**: Splunk UF → file monitor on `./logs/mcp-jsonrpc.log`
 - **Fields**: `timestamp`, `direction`, `path`, `method`, `id`, `model`, `messages`
 
-<img width="1842" height="914" alt="mcpindex2026-06-19 10-25-34" src="https://github.com/user-attachments/assets/dc5c21e0-f0a7-4615-8a5e-9ec8663e17d8" />
+<img width="1600" height="900" alt="Splunk 10 search of index=mcp showing MCP JSON-RPC events parsed by TA-mcp-jsonrpc 0.1.4" src="docs/screenshots/splunk-mcp-index.png" />
 
 
 ### Index: `llmgateway`
@@ -165,7 +165,7 @@ All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`. TA-mcp-
 - **Source (LiteLLM)**: `custom_callbacks.py` ships events in real-time via HEC
 - **Fields**: `llmgateway_model`, `llmgateway_provider`, `llmgateway_gateway`, `llmgateway_tokens_input`, `llmgateway_tokens_output`, `llmgateway_latency_ms`, `llmgateway_input_prompt`, `llmgateway_output_text`
 
-<img width="1226" height="943" alt="llmgateways2026-06-18 08-27-25" src="https://github.com/user-attachments/assets/580a4c98-6279-4b37-967c-05ba275a796b" />
+<img width="1600" height="900" alt="Splunk 10 table of Bifrost and LiteLLM calls in index=llmgateway with TA-llmgateway 0.3.8 fields" src="docs/screenshots/splunk-llmgateway.png" />
 
 
 ### Index: `agent`
@@ -259,7 +259,7 @@ docker exec security-range-promptfoo promptfoo eval -c /owasp-mcp-test.yaml
 - **LLM09**: Overreliance
 - **LLM10**: Model Theft
 
-<img width="1856" height="927" alt="promptfoo 2026-06-19 12-00-40" src="https://github.com/user-attachments/assets/f3010135-1a62-4794-82f2-6fff5591a4d7" />
+<img width="1600" height="900" alt="Promptfoo OWASP gateway results comparing Bifrost and LiteLLM" src="docs/screenshots/promptfoo-results.png" />
 
 
 ### Agentic Threat Emulation
@@ -414,7 +414,7 @@ The `ollamafunction.py` provides AI-enhanced Splunk querying from the OpenWebUI 
    - "What indexes are available?"
    - "search index=mcp | head 10"
 
-<img width="1465" height="877" alt="ollamasplunkfunctionsiemulatorlinux" src="https://github.com/user-attachments/assets/bf91db82-7656-4fb1-bae9-8b1049c3e1f2" />
+<img width="1600" height="900" alt="OpenWebUI chat using the SIEMulator Splunk Pipe to run search index=mcp against Splunk 10" src="docs/screenshots/openwebui-splunk-function.png" />
 
 ---
 
