@@ -399,6 +399,8 @@ index=llmgateway llmgateway_input_prompt=*
 | sort -count
 ```
 
+<img width="1600" height="900" alt="Splunk 10 prompt injection hunt on llmgateway_input_prompt with critical and high severity hits from Bifrost and LiteLLM (threat-detection-searches.spl search 3)" src="docs/screenshots/splunk-llmgateway-prompt-hunting.png" />
+
 <img width="1563" height="590" alt="Screenshot from 2026-06-19 23-38-49" src="https://github.com/user-attachments/assets/aa45c83c-f48c-48f9-b9c8-4f16b3eb14bd" />
 
 
