@@ -19,4 +19,4 @@ splunk:
         tcpout:
           defaultGroup: splunk-indexer
         tcpout:splunk-indexer:
-          server: "security-range-splunk:9997"
+          server: "splunk:9997"
