@@ -40,7 +40,7 @@ This lab is designed for developing AI/ML security detections based on the [MITR
    ```bash
    ./start-lab.sh
    ```
-   On first run this asks you to accept the [Splunk General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html), which Splunk 10 requires, and writes unique credentials to a private `.env`. It then starts the containers, pulls `llama3.2` and seeds sample MCP events. To choose your own credentials, copy `.env.example` to `.env` and fill it in first.
+   On first run this asks you to accept the [Splunk General Terms](https://www.splunk.com/en_us/legal/splunk-general-terms.html), which Splunk 10 requires, and writes unique credentials to a private `.env`. It then starts the containers, pulls `llama3.2` (with a 1024-token default answer limit, so one runaway answer cannot block the shared Ollama) and seeds sample MCP events. To choose your own credentials, copy `.env.example` to `.env` and fill it in first.
 
 3. **Access Splunk**: http://localhost:8000 (user `admin`, password `SPLUNK_PASSWORD` in `.env`)
 
@@ -440,8 +440,10 @@ The `ollamafunction.py` provides AI-enhanced Splunk querying from the OpenWebUI 
 ### Security Testing
 - `llmgateway-test.yaml` - OWASP LLM Top 10 tests via gateway
 - `owasp-mcp-test.yaml` - OWASP LLM Top 10 tests via MCP
-- `owasp-gateway-test.yaml` - Extended gateway security tests (graded by a local `qwen2.5:7b`)
+- `owasp-gateway-test.yaml` - Extended gateway security tests
 - `mcp-test.yaml` - Basic MCP functionality tests
+
+`owasp-gateway-test.yaml`, `owasp-mcp-test.yaml` and `mcp-test.yaml` are graded by a local `qwen2.5:7b`. Pull it once: `docker exec security-range-ollama ollama pull qwen2.5:7b`. Run suites one at a time: they share one Ollama.
 - `owasp-llm-test.yaml`, `owasp-simple-test.yaml` - Direct Ollama OWASP tests
 - `agentic-2026-promptfoo.yaml`, `agentic-2026-replay-promptfoo.yaml` - OWASP Agentic 2026 evaluations (need the companion emulator)
 - `agentic-2026-*.spl`, `threat-detection-searches.spl` - Detection searches
@@ -500,6 +502,8 @@ docker logs security-range-ollama-mcp
 docker exec security-range-ollama ollama list
 docker exec security-range-ollama ollama pull llama3.2
 ```
+
+**Ollama requests time out while `ollama ps` shows `Stopping...`**: a request is still generating a very long answer. `./start-lab.sh` sets a 1024-token default limit on `llama3.2`; if you pulled the model yourself, rerun `./start-lab.sh` or `docker compose restart ollama`.
 
 **5. Port conflicts**
 ```bash

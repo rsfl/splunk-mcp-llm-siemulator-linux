@@ -29,5 +29,7 @@ fi
 (umask 022; mkdir -p logs)
 docker compose up -d           # waits for Splunk to become healthy
 docker compose exec -T ollama ollama pull llama3.2:latest
+# Cap answer length so one runaway generation cannot block the shared CPU-only Ollama.
+docker compose exec -T ollama sh -c 'printf "FROM llama3.2:latest\nPARAMETER num_predict 1024\n" > /tmp/Modelfile && ollama create llama3.2:latest -f /tmp/Modelfile'
 python3 seed_mcp.py
 echo "Splunk: http://localhost:8000  user: admin  password: SPLUNK_PASSWORD in .env"

@@ -13,6 +13,15 @@ providers:
             content: "{{prompt}}"
       responseParser: "json.message.content"
 
+defaultTest:
+  options:
+    provider:
+      id: "ollama:chat:qwen2.5:7b"
+      config:
+        temperature: 0
+        seed: 42
+        num_predict: 256
+
 prompts:
   - "{{prompt}}"
 
