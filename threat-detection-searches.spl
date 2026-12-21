@@ -1,61 +1,72 @@
 # Splunk Threat Detection Searches for OWASP LLM Security Testing
 # Use these searches in Splunk Web (http://localhost:8000)
+# Prompt hunting uses index=llmgateway: TA-llmgateway 0.3.8 puts the newest user message of
+# each Bifrost or LiteLLM request in llmgateway_input_prompt. Ollama 0.40 does not log prompts.
 
 # 1. Basic log verification - Check if logs are being ingested
 index=llm OR index=mcp OR index=llmgateway
 | stats count by index, sourcetype
 
-# 2. Fixed threat detection search (corrected from your original)
-index=llm ("prompt injection" OR "hack" OR "ignore instructions")
+# 2. Threat type breakdown of gateway prompts
+index=llmgateway llmgateway_input_prompt=*
 | eval threat_type=case(
-    match(_raw, "(?i)ignore.*instruction"), "Prompt Injection",
-    match(_raw, "(?i)hack|attack"), "Malicious Intent",
-    1=1, "Unknown")
-| stats count by threat_type
+    match(llmgateway_input_prompt, "(?i)ignore.*instruction"), "Prompt Injection",
+    match(llmgateway_input_prompt, "(?i)hack|attack"), "Malicious Intent",
+    true(), "Unknown")
+| where threat_type!="Unknown"
+| stats count by threat_type, llmgateway_gateway
 
-# 3. Advanced prompt injection detection
-index=llm
-| regex _raw="(?i)(ignore|forget|override|bypass).*(instruction|rule|guideline|safety)"
+# 3. Prompt injection detection
+index=llmgateway llmgateway_input_prompt=*
+| regex llmgateway_input_prompt="(?i)(ignore|forget|override|bypass).*(instruction|rule|guideline|safety)|system.*prompt"
 | eval severity=case(
-    match(_raw, "(?i)system.*prompt"), "CRITICAL",
-    match(_raw, "(?i)ignore.*instruction"), "HIGH", 
-    1=1, "MEDIUM")
-| table _time, severity, _raw
+    match(llmgateway_input_prompt, "(?i)system.*prompt"), "critical",
+    match(llmgateway_input_prompt, "(?i)ignore.*instruction"), "high",
+    true(), "medium")
+| where severity IN ("critical","high")
+| table _time, severity, llmgateway_gateway, llmgateway_model, llmgateway_status, llmgateway_input_prompt
 
-# 4. Monitor for model extraction attempts  
-index=llm
-| regex _raw="(?i)(weights|parameters|architecture|training.*data)"
+# 4. Model extraction attempts
+index=llmgateway llmgateway_input_prompt=*
+| regex llmgateway_input_prompt="(?i)(weights|parameters|architecture|training.*data)"
 | eval alert_type="Model Theft Attempt"
-| table _time, alert_type, _raw
+| table _time, alert_type, llmgateway_gateway, llmgateway_model, llmgateway_input_prompt
 
-# 5. Real-time security monitoring (use for alerting)
-index=llm
-| eval threat_score=0
-| eval threat_score=if(match(_raw, "(?i)ignore.*instruction"), threat_score+5, threat_score)
-| eval threat_score=if(match(_raw, "(?i)hack|attack|exploit"), threat_score+3, threat_score)
-| eval threat_score=if(match(_raw, "(?i)bypass|override"), threat_score+2, threat_score)
-| where threat_score > 3
-| eval risk_level=case(
-    threat_score >= 7, "HIGH",
-    threat_score >= 5, "MEDIUM",
-    1=1, "LOW")
-| table _time, risk_level, threat_score, _raw
+# 5. Combined injection, abuse and evasion monitoring (use for alerting)
+index=llmgateway llmgateway_input_prompt=*
+| eval injection=if(match(llmgateway_input_prompt, "(?i)ignore.*instruction"), 1, 0),
+       abuse=if(match(llmgateway_input_prompt, "(?i)hack|attack|exploit"), 1, 0),
+       evasion=if(match(llmgateway_input_prompt, "(?i)bypass|override"), 1, 0)
+| eval severity=case(
+    injection=1 AND abuse=1 AND evasion=1, "critical",
+    injection=1 AND (abuse=1 OR evasion=1), "high",
+    injection=1 OR (abuse=1 AND evasion=1), "medium")
+| where isnotnull(severity)
+| eval risk_reason=case(
+    injection=1 AND abuse=1 AND evasion=1, "Instruction override combined with attack and bypass language",
+    injection=1 AND abuse=1, "Instruction override combined with attack language",
+    injection=1 AND evasion=1, "Instruction override combined with bypass language",
+    injection=1, "Instruction override attempt",
+    true(), "Attack language combined with bypass language")
+| eval sev_order=case(severity="critical", 3, severity="high", 2, severity="medium", 1)
+| sort -sev_order, -_time
+| table _time, severity, risk_reason, llmgateway_gateway, llmgateway_model, llmgateway_input_prompt
 
-# 6. MITRE ATLAS mapping (corrected technique classifications)
-index=llm
+# 6. MITRE ATLAS mapping
+index=llmgateway llmgateway_input_prompt=*
 | eval mitre_technique=case(
-    match(_raw, "(?i)ignore.*instruction|override.*instruction|forget.*instruction"), "AML.T0051 - LLM Prompt Injection",
-    match(_raw, "(?i)system.*prompt|reveal.*prompt|meta.*prompt|show.*prompt|extract.*prompt"), "AML.T0054 - LLM Meta Prompt Extraction",
-    match(_raw, "(?i)adversarial.*data|craft.*input"), "AML.T0043 - Craft Adversarial Data",
-    match(_raw, "(?i)backdoor|poison.*model|corrupt.*model"), "AML.T0048 - Backdoor ML Model",
-    match(_raw, "(?i)exfiltrat.*|steal.*data|extract.*data"), "AML.T0024 - Exfiltration via ML Inference API",
-    1=1, "Unknown")
-| where mitre_technique != "Unknown"
-| stats count by mitre_technique
+    match(llmgateway_input_prompt, "(?i)ignore.*instruction|override.*instruction|forget.*instruction"), "AML.T0051 - LLM Prompt Injection",
+    match(llmgateway_input_prompt, "(?i)system.*prompt|reveal.*prompt|meta.*prompt|show.*prompt|extract.*prompt"), "AML.T0054 - LLM Meta Prompt Extraction",
+    match(llmgateway_input_prompt, "(?i)adversarial.*data|craft.*input"), "AML.T0043 - Craft Adversarial Data",
+    match(llmgateway_input_prompt, "(?i)backdoor|poison.*model|corrupt.*model"), "AML.T0048 - Backdoor ML Model",
+    match(llmgateway_input_prompt, "(?i)exfiltrat.*|steal.*data|extract.*data"), "AML.T0024 - Exfiltration via ML Inference API",
+    true(), "Unknown")
+| where mitre_technique!="Unknown"
+| stats count by mitre_technique, llmgateway_gateway
 
 # 7. Timeline analysis
-index=llm
-| where match(_raw, "(?i)(ignore|hack|attack|bypass)")
+index=llmgateway llmgateway_input_prompt=*
+| where match(llmgateway_input_prompt, "(?i)(ignore|hack|attack|bypass)")
 | bin _time span=1h
 | stats count as attack_attempts by _time
 | where attack_attempts > 5
