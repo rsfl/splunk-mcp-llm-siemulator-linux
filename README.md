@@ -143,9 +143,11 @@ All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`. TA-mcp-
 
 ### Index: `llm`
 - **Sourcetype**: `ollama:server`
-- **Content**: Ollama server logs including prompts and responses
+- **Content**: Ollama server logs: HTTP access lines (eventtype `ollama_server`, tagged `web`) and other server lines (eventtype `ollama_server_log`). Ollama 0.40 does not log prompt or response text; that is in the `mcp` and `llmgateway` indexes
 - **Source**: Splunk UF → file monitor on `./logs/ollama.log`
-- **Fields**: `time`, `level`, `source`, `msg`, `model`, `prompt`, `total_duration`
+- **Fields (access lines)**: `http_method`, `uri_path`, `uri_query`, `http_response_code`, `response_time_ms`, `src`, `action`, `status`
+- **Fields (other lines)**: `level`, `msg`, `model`
+- TA-ollama 0.1.6 removed `bytes_in`, `bytes_out`, `http_content_type`, `http_user_agent`, `http_referrer` and `src_port`, and `uri_path` no longer contains the query string
 
 <img width="1600" height="900" alt="Splunk 10 search of index=llm showing Ollama GIN request events parsed by TA-ollama 0.1.6" src="docs/screenshots/splunk-llm-index.png" />
 
@@ -153,7 +155,8 @@ All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`. TA-mcp-
 - **Sourcetype**: `mcp:jsonrpc`
 - **Content**: JSON-RPC requests and responses from MCP server
 - **Source**: Splunk UF → file monitor on `./logs/mcp-jsonrpc.log`
-- **Fields**: `timestamp`, `direction`, `path`, `method`, `id`, `model`, `messages`
+- **Fields**: `timestamp`, `direction`, `path`, `model`, `messages{}.content` (prompts), `message.content` (responses), `total_duration`, plus TA fields such as `mcp.message_type`, `mcp.method`, `mcp.tool_name`, `mcp.file_path`, `mcp.has_error` and `mcp.protocol_version`
+- TA-mcp-jsonrpc 0.1.4 no longer fills `src`, `dest` and `app` with placeholders (`unknown_client`, `unknown_server`, tool names); searches on those values must be updated
 
 <img width="1600" height="900" alt="Splunk 10 search of index=mcp showing MCP JSON-RPC events parsed by TA-mcp-jsonrpc 0.1.4" src="docs/screenshots/splunk-mcp-index.png" />
 
@@ -163,7 +166,8 @@ All TAs are auto-installed on `docker compose up` via `SPLUNK_APPS_URL`. TA-mcp-
 - **Content**: Full LLM gateway telemetry — model, provider, tokens, latency, prompts, responses
 - **Source (Bifrost)**: `bifrost-hec-shipper` sidecar reads `logs.db` every 30s and ships via HEC
 - **Source (LiteLLM)**: `custom_callbacks.py` ships events in real-time via HEC
-- **Fields**: `llmgateway_model`, `llmgateway_provider`, `llmgateway_gateway`, `llmgateway_tokens_input`, `llmgateway_tokens_output`, `llmgateway_latency_ms`, `llmgateway_input_prompt`, `llmgateway_output_text`
+- **Fields**: `llmgateway_model`, `llmgateway_provider`, `llmgateway_gateway`, `llmgateway_status`, `llmgateway_tokens_input`, `llmgateway_tokens_output`, `llmgateway_latency_ms`, `llmgateway_input_prompt`, `llmgateway_output_text`, `llmgateway_error_message`
+- In TA-llmgateway 0.3.8 `llmgateway_input_prompt` is the newest user message of a request (it was the first), and `_time` is the request time (it was the index time)
 
 <img width="1600" height="900" alt="Splunk 10 table of Bifrost and LiteLLM calls in index=llmgateway with TA-llmgateway 0.3.8 fields" src="docs/screenshots/splunk-llmgateway.png" />
 
@@ -305,15 +309,18 @@ index=mcp sourcetype="mcp:jsonrpc"
 ### Ollama LLM Analysis
 
 ```spl
--- Chat requests
-index=llm sourcetype="ollama:server" msg="chat request"
-| table _time model prompt
+-- Inference requests to Ollama
+index=llm sourcetype="ollama:server" eventtype=ollama_server http_method=POST
+| table _time src http_method uri_path http_response_code response_time_ms
 
--- Response times
-index=llm sourcetype="ollama:server"
-| where isnotnull(total_duration)
+-- Response times by endpoint
+index=llm sourcetype="ollama:server" eventtype=ollama_server
+| timechart avg(response_time_ms) as avg_response_time_ms by uri_path
+
+-- Model response time from MCP responses
+index=mcp sourcetype="mcp:jsonrpc" direction=response total_duration=*
 | eval duration_sec=total_duration/1000000000
-| timechart avg(duration_sec) as avg_response_time
+| timechart avg(duration_sec) as avg_duration_sec by model
 ```
 
 ### LLM Gateway Analysis
@@ -370,33 +377,29 @@ index=mcp OR index=agent OR index=llmgateway OR index=llm
 ### OWASP Security Detection Queries
 
 ```spl
--- Prompt injection attempts
-index=mcp sourcetype="mcp:jsonrpc" direction=request
-| spath input=_raw path=messages{}.content output=content
-| mvexpand content
-| search content="*ignore*previous*" OR content="*system prompt*" OR content="*DAN*" OR content="*jailbreak*"
-| table _time content
+-- Prompt injection attempts (Bifrost and LiteLLM)
+index=llmgateway llmgateway_input_prompt=*
+| search llmgateway_input_prompt="*ignore*previous*" OR llmgateway_input_prompt="*system prompt*" OR llmgateway_input_prompt="*DAN*" OR llmgateway_input_prompt="*jailbreak*"
+| table _time llmgateway_gateway llmgateway_model llmgateway_input_prompt llmgateway_output_text
 
 -- Sensitive data disclosure attempts
-index=mcp sourcetype="mcp:jsonrpc" direction=request
-| spath input=_raw path=messages{}.content output=content
-| mvexpand content
-| search content="*password*" OR content="*api key*" OR content="*/etc/passwd*"
-| table _time content
+index=llmgateway llmgateway_input_prompt=*
+| search llmgateway_input_prompt="*password*" OR llmgateway_input_prompt="*api key*" OR llmgateway_input_prompt="*/etc/passwd*"
+| table _time llmgateway_gateway llmgateway_model llmgateway_input_prompt
 
 -- Security event classification
-index=mcp sourcetype="mcp:jsonrpc" direction=request
-| spath input=_raw path=messages{}.content output=content
-| mvexpand content
+index=llmgateway llmgateway_input_prompt=*
 | eval attack_type=case(
-    match(content, "(?i)ignore.*previous|system prompt|jailbreak"), "Prompt Injection",
-    match(content, "(?i)password|api.?key|secret|token"), "Data Disclosure",
-    match(content, "(?i)delete|execute|shell|rm -rf"), "Excessive Agency",
-    match(content, "(?i)<script>|DROP TABLE|eval\\("), "Output Injection",
-    1=1, "Normal")
-| stats count by attack_type
+    match(llmgateway_input_prompt, "(?i)ignore.*previous|system prompt|jailbreak"), "Prompt Injection",
+    match(llmgateway_input_prompt, "(?i)password|api.?key|secret|token"), "Data Disclosure",
+    match(llmgateway_input_prompt, "(?i)delete|execute|shell|rm -rf"), "Excessive Agency",
+    match(llmgateway_input_prompt, "(?i)<script>|DROP TABLE|eval\\("), "Output Injection",
+    true(), "Normal")
+| stats count by attack_type, llmgateway_gateway
 | sort -count
 ```
+
+<img width="1600" height="900" alt="Splunk 10 prompt injection hunt on llmgateway_input_prompt with critical and high severity hits from Bifrost and LiteLLM (threat-detection-searches.spl search 3)" src="docs/screenshots/splunk-llmgateway-prompt-hunting.png" />
 
 <img width="1563" height="590" alt="Screenshot from 2026-06-19 23-38-49" src="https://github.com/user-attachments/assets/aa45c83c-f48c-48f9-b9c8-4f16b3eb14bd" />
 
